@@ -1,0 +1,48 @@
+---
+- name: Copy the demo web UI
+  ansible.builtin.copy:
+    src: demo/
+    dest: "{{ microride_dir }}/demo/"
+    mode: "0644"
+    directory_mode: "0755"
+
+- name: Render nginx gateway config
+  ansible.builtin.template:
+    src: backend/nginx.conf.j2
+    dest: "{{ microride_dir }}/nginx.conf"
+    mode: "0644"
+  register: microride_nginx_conf
+
+- name: Render backend compose file
+  ansible.builtin.template:
+    src: backend/docker-compose.yml.j2
+    dest: "{{ microride_dir }}/docker-compose.yml"
+    mode: "0600"
+
+- name: Wait for PostgreSQL on the database VM
+  ansible.builtin.wait_for:
+    host: "{{ microride_db_ip }}"
+    port: 5432
+    timeout: 300
+
+- name: Build and start backend services (first build takes several minutes)
+  ansible.builtin.command: docker compose up -d --build
+  args:
+    chdir: "{{ microride_dir }}"
+  register: microride_up
+  changed_when: "'Started' in microride_up.stderr or 'Created' in microride_up.stderr or 'Built' in microride_up.stderr"
+
+- name: Reload gateway when its config changed (bind-mounted file, compose won't notice)
+  ansible.builtin.command: docker compose restart gateway
+  args:
+    chdir: "{{ microride_dir }}"
+  when: microride_nginx_conf is changed
+
+- name: Wait for the gateway to answer
+  ansible.builtin.uri:
+    url: http://127.0.0.1/user-account-service/
+    status_code: 200
+  register: microride_gw
+  until: microride_gw.status == 200
+  retries: 30
+  delay: 10

@@ -1,0 +1,5 @@
+---
+client_user: demo
+# Deliberately simple lab password (login is automatic; needed for sudo-less re-login only).
+client_password: demo
+client_app_url: "http://{{ ansible_default_ipv4.address.split('.')[0:2] | join('.') }}.10.10/demo/"

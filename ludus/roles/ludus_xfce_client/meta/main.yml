@@ -1,0 +1,10 @@
+galaxy_info:
+  role_name: ludus_xfce_client
+  author: projet-info
+  description: Lightweight XFCE desktop with Firefox, auto-login, opening the MicroRide demo.
+  license: MIT
+  min_ansible_version: "2.14"
+  platforms:
+    - name: Debian
+      versions: [bookworm]
+dependencies: []

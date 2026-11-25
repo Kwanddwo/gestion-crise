@@ -1,0 +1,15 @@
+galaxy_info:
+  role_name: ludus_microride
+  author: projet-info
+  description: Deploys the MicroRide ride-hailing microservices (backend / billing / database) on a Ludus range.
+  license: MIT
+  min_ansible_version: "2.14"
+  platforms:
+    - name: Debian
+      versions:
+        - bookworm
+    - name: Ubuntu
+      versions:
+        - jammy
+        - noble
+dependencies: []

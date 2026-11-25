@@ -1,0 +1,37 @@
+---
+# Which part of the stack this VM runs: database | backend | billing
+# Set per VM through role_vars in range-config.yml.
+microride_component: ""
+
+# Upstream application (https://github.com/Stonetech66/MicroRide), pinned commit.
+microride_repo: https://github.com/Stonetech66/MicroRide.git
+microride_version: 3f32f578029aadaf82722c257c6973853e7d472c
+microride_dir: /opt/microride
+
+# true  = pull the author's prebuilt images from Docker Hub (stonetech66/micro-ride:<service>)
+# false = build from the pinned source (python:3.9-slim base, includes the payment fix below)
+microride_use_prebuilt_images: false
+
+# --- Addressing -------------------------------------------------------------
+# Derived from this VM's own IP (10.<range>.<vlan>.<octet>), so it follows the
+# layout in range-config.yml. Override with role_vars if you change VLANs/octets.
+microride_net_prefix: "{{ ansible_default_ipv4.address.split('.')[0:2] | join('.') }}"
+microride_backend_ip: "{{ microride_net_prefix }}.10.10"
+microride_billing_ip: "{{ microride_net_prefix }}.20.10"
+microride_db_ip: "{{ microride_net_prefix }}.30.10"
+
+# --- Credentials --------------------------------------------------------------
+# Deliberately simple lab values. Change them, or weaken them on purpose for the scenario.
+microride_pg_superuser_password: "P0stgres!Lab"
+microride_db_users:
+  user_account: { db: users_db,    user: users_svc,    password: "UsersSvc!2024" }
+  ride:         { db: rides_db,    user: rides_svc,    password: "RidesSvc!2024" }
+  driver:       { db: drivers_db,  user: drivers_svc,  password: "DriversSvc!2024" }
+  payment:      { db: payments_db, user: payments_svc, password: "PaymentsSvc!2024" }
+microride_mongo_root_user: root
+microride_mongo_root_password: "M0ngo!Lab"
+microride_rabbitmq_user: microride
+microride_rabbitmq_password: "Rabbit!Lab"
+# Shared JWT signing key: every service must use the same value.
+microride_jwt_secret: "change-me-jwt-secret"
+microride_websocket_secret: "change-me-ws-secret"

@@ -1,0 +1,162 @@
+# yaml-language-server: $schema=https://docs.ludus.cloud/schemas/range-config.json
+#
+# MicroRide ride-hailing lab: crisis-management (blue team) exercise.
+#
+# IPs are 10.<range_number>.<vlan>.<ip_last_octet>
+#   VLAN 10  app      : backend  (API gateway + core microservices + RabbitMQ + Redis)  -> .10.10
+#   VLAN 20  billing  : billing  (payment-service API + consumer)                        -> .20.10
+#   VLAN 30  data     : database (PostgreSQL + MongoDB)                                  -> .30.10
+#   VLAN 50  clients  : client   (XFCE + Firefox, demo machine)                          -> .50.10
+#   VLAN 99  attacker : kali     (optional, red-team box)                                -> .99.1
+#
+# Deploy order matters: database first, then backend (RabbitMQ), then billing.
+# The depends_on entries below make Ludus do that.
+
+ludus:
+  - vm_name: "{{ range_id }}-microride-db"
+    hostname: "{{ range_id }}-db"
+    template: debian-12-x64-server-template
+    vlan: 30
+    ip_last_octet: 10
+    ram_gb: 4
+    cpus: 2
+    linux: true
+    testing:
+      snapshot: false
+      block_internet: false
+    roles:
+      - ludus_microride
+    role_vars:
+      microride_component: database
+
+  - vm_name: "{{ range_id }}-microride-backend"
+    hostname: "{{ range_id }}-backend"
+    template: debian-12-x64-server-template
+    vlan: 10
+    ip_last_octet: 10
+    ram_gb: 6
+    cpus: 4
+    linux: true
+    testing:
+      snapshot: false
+      block_internet: false
+    roles:
+      - name: ludus_microride
+        depends_on:
+          - vm_name: "{{ range_id }}-microride-db"
+            role: ludus_microride
+    role_vars:
+      microride_component: backend
+
+  - vm_name: "{{ range_id }}-microride-billing"
+    hostname: "{{ range_id }}-billing"
+    template: debian-12-x64-server-template
+    vlan: 20
+    ip_last_octet: 10
+    ram_gb: 2
+    cpus: 2
+    linux: true
+    testing:
+      snapshot: false
+      block_internet: false
+    roles:
+      - name: ludus_microride
+        depends_on:
+          - vm_name: "{{ range_id }}-microride-backend"
+            role: ludus_microride
+    role_vars:
+      microride_component: billing
+
+  # Demo client: XFCE + Firefox. Use it from the Proxmox console.
+  - vm_name: "{{ range_id }}-client"
+    hostname: "{{ range_id }}-client"
+    template: debian-12-x64-server-template
+    vlan: 50
+    ip_last_octet: 10
+    ram_gb: 4
+    cpus: 2
+    linux: true
+    testing:
+      snapshot: false
+      block_internet: false
+    roles:
+      - ludus_xfce_client
+
+  # Optional attacker VM. Uncomment once kali-x64-desktop-template is built (ludus templates list).
+  # - vm_name: "{{ range_id }}-kali"
+  #   hostname: "{{ range_id }}-kali"
+  #   template: kali-x64-desktop-template
+  #   vlan: 99
+  #   ip_last_octet: 1
+  #   ram_gb: 4
+  #   cpus: 2
+  #   linux: true
+  #   testing:
+  #     snapshot: false
+  #     block_internet: false
+
+  # Optional SIEM for the blue team. Install the role first, e.g.:
+  #   ludus ansible role add aleemladha.wazuh_server_install
+  # - vm_name: "{{ range_id }}-wazuh"
+  #   hostname: "{{ range_id }}-wazuh"
+  #   template: debian-12-x64-server-template   # check the role's supported OS
+  #   vlan: 40
+  #   ip_last_octet: 10
+  #   ram_gb: 8
+  #   cpus: 4
+  #   linux: true
+  #   roles:
+  #     - aleemladha.wazuh_server_install
+
+network:
+  inter_vlan_default: REJECT
+  external_default: ACCEPT
+  rules:
+    - name: Client to API gateway (HTTP)
+      vlan_src: 50
+      ip_last_octet_src: 10
+      vlan_dst: 10
+      ip_last_octet_dst: 10
+      protocol: tcp
+      ports: 80
+      action: ACCEPT
+    # Kali only reaches the public entry point (nginx gateway).
+    - name: Attacker to API gateway (HTTP)
+      vlan_src: 99
+      vlan_dst: 10
+      ip_last_octet_dst: 10
+      protocol: tcp
+      ports: 80
+      action: ACCEPT
+    - name: Backend to PostgreSQL and MongoDB
+      vlan_src: 10
+      ip_last_octet_src: 10
+      vlan_dst: 30
+      ip_last_octet_dst: 10
+      protocol: tcp
+      ports: 5432,27017
+      action: ACCEPT
+    - name: Billing to PostgreSQL
+      vlan_src: 20
+      ip_last_octet_src: 10
+      vlan_dst: 30
+      ip_last_octet_dst: 10
+      protocol: tcp
+      ports: 5432
+      action: ACCEPT
+    - name: Billing consumer to RabbitMQ on backend
+      vlan_src: 20
+      ip_last_octet_src: 10
+      vlan_dst: 10
+      ip_last_octet_dst: 10
+      protocol: tcp
+      ports: 5672
+      action: ACCEPT
+    - name: Gateway to payment API
+      vlan_src: 10
+      ip_last_octet_src: 10
+      vlan_dst: 20
+      ip_last_octet_dst: 10
+      protocol: tcp
+      ports: 8000
+      action: ACCEPT

@@ -1,0 +1,7 @@
+-- Managed by Ansible (ludus_microride). Runs once, on first start of an empty data volume.
+-- One database and one owner per microservice (database-per-service pattern).
+{% for name, cfg in microride_db_users.items() %}
+CREATE USER {{ cfg.user }} WITH PASSWORD '{{ cfg.password }}';
+CREATE DATABASE {{ cfg.db }} OWNER {{ cfg.user }};
+REVOKE CONNECT ON DATABASE {{ cfg.db }} FROM PUBLIC;
+{% endfor %}

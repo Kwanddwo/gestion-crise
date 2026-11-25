@@ -1,0 +1,44 @@
+# Managed by Ansible (ludus_microride): billing VM
+{% set pay = microride_db_users.payment %}
+name: microride-billing
+
+x-env: &env
+  RABBITMQ_HOST: "{{ microride_backend_ip }}"
+  RABBITMQ_PORT: "5672"
+  RABBITMQ_DEFAULT_USER: "{{ microride_rabbitmq_user }}"
+  RABBITMQ_DEFAULT_PASS: "{{ microride_rabbitmq_password }}"
+  SECRET_KEY: "{{ microride_jwt_secret }}"
+  POSTGRES_HOST: "{{ microride_db_ip }}"
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: "{{ pay.db }}"
+  POSTGRES_USER: "{{ pay.user }}"
+  POSTGRES_PASSWORD: "{{ pay.password }}"
+
+services:
+  payment-service:
+{% if microride_use_prebuilt_images %}
+    image: stonetech66/micro-ride:payment-service
+{% else %}
+    image: microride/payment-service:local
+    build: ./src/payment-service
+{% endif %}
+    restart: unless-stopped
+    command: ["sh", "-c", "./server.sh"]
+    ports:
+      - "8000:8000"   # reached by the backend gateway (10.x.10.10) only
+    environment:
+      <<: *env
+      ROOT_PATH: /payment-service
+
+  payment-consumer:
+{% if microride_use_prebuilt_images %}
+    image: stonetech66/micro-ride:payment-service
+{% else %}
+    image: microride/payment-service:local
+    build: ./src/payment-service
+{% endif %}
+    restart: unless-stopped
+    command: ["sh", "-c", "./consumer.sh"]
+    depends_on: [payment-service]
+    environment:
+      <<: *env

@@ -1,0 +1,97 @@
+---
+- name: Install XFCE, LightDM and Firefox
+  ansible.builtin.apt:
+    name:
+      - xserver-xorg
+      - xfce4
+      - xfce4-terminal
+      - lightdm
+      - lightdm-gtk-greeter
+      - dbus-x11
+      - x11-xserver-utils
+      - fonts-dejavu
+      - firefox-esr
+      - curl
+    state: present
+    install_recommends: false
+    update_cache: true
+
+- name: Create the desktop user
+  ansible.builtin.user:
+    name: "{{ client_user }}"
+    password: "{{ client_password | password_hash('sha512', 'microridelab') }}"
+    shell: /bin/bash
+    create_home: true
+
+- name: Create config directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.owner }}"
+    mode: "0755"
+  loop:
+    - { path: /etc/lightdm/lightdm.conf.d, owner: root }
+    - { path: /etc/firefox-esr/policies, owner: root }
+    - { path: /etc/firefox/policies, owner: root }
+    - { path: /etc/X11/xorg.conf.d, owner: root }
+    - { path: "/home/{{ client_user }}/.config", owner: "{{ client_user }}" }
+    - { path: "/home/{{ client_user }}/.config/autostart", owner: "{{ client_user }}" }
+
+- name: Enable automatic login
+  ansible.builtin.copy:
+    dest: /etc/lightdm/lightdm.conf.d/50-autologin.conf
+    content: |
+      [Seat:*]
+      autologin-user={{ client_user }}
+      autologin-user-timeout=0
+      autologin-session=xfce
+      user-session=xfce
+    mode: "0644"
+
+- name: Disable screen blanking
+  ansible.builtin.copy:
+    dest: /etc/X11/xorg.conf.d/10-noblank.conf
+    content: |
+      Section "ServerFlags"
+        Option "BlankTime" "0"
+        Option "StandbyTime" "0"
+        Option "SuspendTime" "0"
+        Option "OffTime" "0"
+      EndSection
+    mode: "0644"
+
+- name: Set Firefox home page and skip first-run pages
+  ansible.builtin.copy:
+    dest: "{{ item }}/policies.json"
+    content: |
+      {"policies": {
+        "Homepage": {"URL": "{{ client_app_url }}", "StartPage": "homepage"},
+        "OverrideFirstRunPage": "",
+        "OverridePostUpdatePage": "",
+        "DontCheckDefaultBrowser": true
+      }}
+    mode: "0644"
+  loop: [/etc/firefox-esr/policies, /etc/firefox/policies]
+
+- name: Open the demo at login
+  ansible.builtin.copy:
+    dest: "/home/{{ client_user }}/.config/autostart/microride.desktop"
+    content: |
+      [Desktop Entry]
+      Type=Application
+      Name=MicroRide demo
+      Exec=firefox-esr {{ client_app_url }}
+    owner: "{{ client_user }}"
+    group: "{{ client_user }}"
+    mode: "0644"
+
+- name: Boot to the desktop
+  ansible.builtin.command: systemctl set-default graphical.target
+  register: client_target
+  changed_when: "'Created symlink' in client_target.stderr"
+
+- name: Start the desktop
+  ansible.builtin.systemd:
+    name: lightdm
+    state: started

@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MicroRide Live Demo</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #ffffff; --ink: #14171c; --muted: #5d6673; --line: #dfe3e8;
+    --accent: #0f7b5f; --accent-ink: #ffffff; --warn: #b45309; --bad: #b42318;
+    --rider: #2357c6; --driver: #0f7b5f; --pulse: #f5b301;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; background: #101418; color: #fff; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; letter-spacing: .2px; }
+  header .sub { color: #9aa4b2; font-size: 13px; }
+  header .spacer { flex: 1; }
+  button { font: inherit; border: 1px solid var(--line); background: #fff; color: var(--ink); padding: 7px 12px; border-radius: 6px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  button.rider { background: var(--rider); border-color: var(--rider); color: #fff; font-weight: 600; }
+  button.danger { color: var(--bad); border-color: #f1c4c0; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  main { display: grid; grid-template-columns: 300px 1fr 300px; gap: 14px; padding: 14px 20px; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .panel h2 { font-size: 15px; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .who { color: var(--muted); font-size: 12px; font-family: var(--mono); word-break: break-all; min-height: 16px; }
+  .status { margin: 10px 0; padding: 10px; border-radius: 8px; background: #f0f2f5; font-weight: 600; min-height: 42px; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 13px; margin: 8px 0; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; font-family: var(--mono); word-break: break-all; }
+  .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .card { border: 2px solid var(--pulse); border-radius: 8px; padding: 10px; margin-top: 10px; background: #fffbeb; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  #map { height: 430px; border-radius: 8px; border: 1px solid var(--line); background: #e9edf1; }
+  #mapnote { display: none; padding: 20px; color: var(--muted); }
+  .maptools { display: flex; gap: 10px; align-items: center; margin-top: 8px; font-size: 13px; flex-wrap: wrap; }
+  .arch { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .svc { font-size: 12px; padding: 4px 8px; border-radius: 20px; border: 1px solid var(--line); background: #fff; color: var(--muted); transition: background .4s, color .4s, border-color .4s; }
+  .svc.vm { border-style: dashed; }
+  .svc.hit { background: var(--pulse); color: #1d1300; border-color: var(--pulse); }
+  .logwrap { grid-column: 1 / -1; }
+  #log { height: 260px; overflow: auto; font: 12px/1.5 var(--mono); background: #0f1318; color: #d6dde6; border-radius: 8px; padding: 8px 10px; }
+  #log div { white-space: pre-wrap; word-break: break-all; }
+  #log .api { color: #8fc1ff; } #log .ws { color: #9be3c0; } #log .err { color: #ff9b91; } #log .info { color: #c3cad4; }
+  #log .t { color: #6b7684; }
+  .loghead { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .loghead h2 { margin: 0; flex: 1; font-size: 15px; }
+  label.inline { display: inline-flex; gap: 4px; align-items: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>MicroRide: live ride demo</h1>
+  <span class="sub">Rider and driver in one page. Every call goes through the API gateway; live events come from RabbitMQ through the notification service.</span>
+  <span class="spacer"></span>
+  <button id="btnSetup" class="primary">1. Create demo rider + driver</button>
+</header>
+
+<main>
+  <!-- Rider -->
+  <section class="panel">
+    <h2><span class="dot" style="background:var(--rider)"></span>Rider</h2>
+    <div class="who" id="riderWho">not signed in</div>
+    <div class="status" id="riderStatus">Create the demo accounts to start.</div>
+    <dl class="kv">
+      <dt>Ride</dt><dd id="riderRide">-</dd>
+      <dt>Fare</dt><dd id="riderFare">-</dd>
+      <dt>Driver ETA</dt><dd id="riderEta">-</dd>
+    </dl>
+    <div class="actions">
+      <button id="btnRequest" class="rider" disabled>2. Request ride</button>
+      <button id="btnConfirm" class="rider" disabled>3. Confirm fare</button>
+      <button id="btnCancel" class="danger" disabled>Cancel ride</button>
+    </div>
+    <div class="actions">
+      <button id="btnPay" class="rider" disabled>Pay</button>
+      <button id="btnPayFail" disabled>Simulate failed payment</button>
+    </div>
+    <div class="hint">Payment goes to the billing VM (VLAN 20) through the gateway.</div>
+  </section>
+
+  <!-- Map -->
+  <section class="panel">
+    <div class="arch" id="arch">
+      <span class="svc" data-svc="gateway">nginx gateway</span>
+      <span class="svc" data-svc="user-account-service">user-account</span>
+      <span class="svc" data-svc="ride-service">ride</span>
+      <span class="svc" data-svc="driver-service">driver</span>
+      <span class="svc" data-svc="tracking-service">tracking</span>
+      <span class="svc" data-svc="analysis">analysis</span>
+      <span class="svc" data-svc="notification-service">notification</span>
+      <span class="svc vm" data-svc="payment-service">payment (billing VM)</span>
+    </div>
+    <div id="map"></div>
+    <div id="mapnote">The map needs internet access to load (Leaflet + OpenStreetMap). The demo still works without it.</div>
+    <div class="maptools">
+      Click on the map to move the
+      <label class="inline"><input type="radio" name="pick" value="pickup" checked> pickup</label>
+      <label class="inline"><input type="radio" name="pick" value="dest"> destination</label>
+      <span class="hint" style="margin:0">(before requesting a ride; the driver must be within 10 km of the pickup)</span>
+    </div>
+  </section>
+
+  <!-- Driver -->
+  <section class="panel">
+    <h2><span class="dot" style="background:var(--driver)"></span>Driver</h2>
+    <div class="who" id="driverWho">not signed in</div>
+    <div class="status" id="driverStatus">Offline.</div>
+    <dl class="kv">
+      <dt>Driver id</dt><dd id="driverId">-</dd>
+      <dt>Position</dt><dd id="driverPos">-</dd>
+      <dt>GPS pings</dt><dd id="driverPings">0</dd>
+    </dl>
+    <div id="requestCard" class="card" hidden>
+      <strong>New ride request</strong>
+      <dl class="kv"><dt>Ride</dt><dd id="reqRide"></dd><dt>Fare</dt><dd id="reqFare"></dd></dl>
+      <div class="actions">
+        <button id="btnAccept" class="primary">Accept</button>
+        <button id="btnReject">Reject</button>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="btnArrived" disabled>4. Arrived at pickup</button>
+      <button id="btnTransit" disabled>5. Start trip</button>
+      <button id="btnComplete" disabled>6. Complete trip</button>
+    </div>
+    <div class="hint">The driver's car sends its GPS position to tracking-service every 3 s and drives itself toward the pickup, then the destination.</div>
+  </section>
+
+  <!-- Log -->
+  <section class="panel logwrap">
+    <div class="loghead">
+      <h2>What's happening (API calls &rarr; / live events &larr;)</h2>
+      <label class="inline"><input type="checkbox" id="showPings"> show GPS pings</label>
+      <button id="btnClear">Clear</button>
+    </div>
+    <div id="log"></div>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+"use strict";
+// ------------------------------------------------------------------ state
+const PASSWORD = "DemoPassw0rd!";
+const S = {
+  rider:  { email: null, token: null, ws: null, rideId: null, fare: null },
+  driver: { email: null, token: null, ws: null, id: null, pos: [2.3316, 48.8720], phase: "offline", ride: null, pings: 0 },
+  pickup: [2.3376, 48.8606],   // [lon, lat] Louvre
+  dest:   [2.2945, 48.8584],   // Eiffel Tower
+};
+const $ = (id) => document.getElementById(id);
+
+// ------------------------------------------------------------------ log + architecture pulses
+function log(kind, text, data) {
+  const line = document.createElement("div");
+  line.className = kind;
+  const t = document.createElement("span");
+  t.className = "t";
+  t.textContent = new Date().toLocaleTimeString() + "  ";
+  line.appendChild(t);
+  line.appendChild(document.createTextNode(text + (data !== undefined ? "  " + JSON.stringify(data) : "")));
+  const box = $("log");
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  box.appendChild(line);
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+function pulse(svc) {
+  document.querySelectorAll('.svc[data-svc="' + svc + '"]').forEach((el) => {
+    el.classList.add("hit");
+    setTimeout(() => el.classList.remove("hit"), 900);
+  });
+}
+const EVENT_SOURCE = {
+  "ride-fare": "analysis", "new-ride-request": "driver-service", "comfirmed-ride-request": "driver-service",
+  "ride-eta": "tracking-service", "ride-arrived": "tracking-service", "ride-in_transit": "tracking-service",
+  "ride-completed": "tracking-service", "payment-succesful": "payment-service", "payment-failed": "payment-service",
+  "ride-canceled": "ride-service", "no driver available around you": "tracking-service",
+};
+
+// ------------------------------------------------------------------ API (through the gateway)
+async function login(who) {
+  const r = await raw("POST", "/user-account-service/api/v1/login", { email: S[who].email, password: PASSWORD });
+  if (r.status !== 200) throw new Error(who + " login failed: HTTP " + r.status);
+  S[who].token = r.data.access_token;
+}
+async function raw(method, path, body, token) {
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = "Bearer " + token;
+  const res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  let data = null;
+  try { data = await res.json(); } catch (_) { /* empty body */ }
+  return { status: res.status, data };
+}
+async function api(who, method, path, body, quiet) {
+  const svc = path.split("/")[1];
+  pulse("gateway"); pulse(svc);
+  let r = await raw(method, path, body, who ? S[who].token : null);
+  if (r.status === 401 && who) {           // access tokens expire after 15 min: log in again
+    await login(who);
+    r = await raw(method, path, body, S[who].token);
+  }
+  if (!quiet || r.status >= 400) {
+    log(r.status >= 400 ? "err" : "api", "→ " + (who || "anon") + "  " + method + " " + path + "  [" + r.status + "]", r.data);
+  }
+  return r;
+}
+
+// ------------------------------------------------------------------ live events (notification-service websockets)
+function connectWs(who) {
+  const kind = who === "rider" ? "user" : "driver";
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  const url = proto + "//" + location.host + "/notification-service/api/v1/ws/" + kind + "/?token=" + encodeURIComponent(S[who].token);
+  const ws = new WebSocket(url);
+  S[who].ws = ws;
+  ws.onmessage = (ev) => {
+    let data;
+    try { data = JSON.parse(ev.data); } catch (_) { data = { raw: ev.data }; }
+    if (data.status_code === 401) { login(who).catch(() => {}); return; }
+    if (data.status_code === 403) { setTimeout(() => connectWs(who), 2000); return; } // driver not synced to notification-service yet
+    if (data.msg === "connected") { log("info", "← " + who + " websocket connected"); return; }
+    pulse("notification-service");
+    if (data.event) pulse(EVENT_SOURCE[data.event] || "notification-service");
+    log("ws", "← " + who + "  event: " + (data.event || data.msg || "?"), data);
+    (who === "rider" ? onRiderEvent : onDriverEvent)(data);
+  };
+  ws.onclose = () => { if (S[who].ws === ws) setTimeout(() => connectWs(who), 3000); };
+}
+
+// ------------------------------------------------------------------ setup
+async function setup() {
+  $("btnSetup").disabled = true;
+  try {
+    const tag = Date.now().toString(36);
+    S.rider.email = "rider-" + tag + "@demo.lab";
+    S.driver.email = "driver-" + tag + "@demo.lab";
+    for (const who of ["rider", "driver"]) {
+      const r = await api(null, "POST", "/user-account-service/api/v1/signup",
+        { email: S[who].email, password: PASSWORD, fullname: who === "rider" ? "Demo Rider" : "Demo Driver" });
+      if (r.status !== 201) throw new Error("signup failed for " + who);
+      await login(who);
+      log("api", "→ " + who + " logged in, got a JWT");
+    }
+    $("riderWho").textContent = S.rider.email;
+    $("driverWho").textContent = S.driver.email;
+
+    await api("driver", "POST", "/driver-service/api/v1/profile", { country: "France", state: "Ile-de-France", bio: "Demo driver" });
+    const p = await api("driver", "GET", "/driver-service/api/v1/profile");
+    S.driver.id = p.data.id;
+    $("driverId").textContent = S.driver.id;
+
+    setDriver("Syncing the new driver to the tracking service...");
+    await sleep(2500);                                   // driver.created event -> tracking + notification
+    const st = await api("driver", "PUT", "/driver-service/api/v1/status?driver_status=available");
+    if (st.status !== 200) throw new Error("could not set the driver available");
+    S.driver.phase = "available";
+    setDriver("Online and available. Waiting for ride requests.");
+    startGps();
+    connectWs("rider");
+    connectWs("driver");
+    setRider("Ready. Pick a pickup/destination on the map, or keep the defaults, then request a ride.");
+    $("btnRequest").disabled = false;
+  } catch (e) {
+    log("err", "setup failed: " + e.message);
+    setRider("Setup failed, see the log below.");
+    $("btnSetup").disabled = false;
+  }
+}
+
+// ------------------------------------------------------------------ rider
+function setRider(t) { $("riderStatus").textContent = t; }
+async function requestRide() {
+  $("btnRequest").disabled = true;
+  const body = { pickup_location: { lon: S.pickup[0], lat: S.pickup[1] }, destination: { lon: S.dest[0], lat: S.dest[1] } };
+  const r = await api("rider", "POST", "/ride-service/api/v1/rides/", body);
+  if (r.status === 200) setRider("Asking the analysis service for a price...");
+  else { setRider("Request refused: " + JSON.stringify(r.data)); $("btnRequest").disabled = false; }
+}
+async function confirmRide() {
+  $("btnConfirm").disabled = true;
+  const r = await api("rider", "POST", "/ride-service/api/v1/rides/" + S.rider.rideId + "/confirm");
+  if (r.status === 200) setRider("Fare accepted. Looking for the nearest available driver...");
+}
+async function cancelRide() {
+  if (!S.rider.rideId) return;
+  await api("rider", "POST", "/ride-service/api/v1/rides/" + S.rider.rideId + "/cancel");
+}
+async function pay(ok) {
+  $("btnPay").disabled = true; $("btnPayFail").disabled = true;
+  const r = await api(null, "POST", "/payment-service/api/v1/payment/" + (ok ? "success/" : "failed/"), { ride_id: S.rider.rideId });
+  if (r.status === 200) setRider(r.data.message);
+  else { setRider("Payment error: " + JSON.stringify(r.data)); $("btnPay").disabled = false; $("btnPayFail").disabled = false; }
+}
+function resetRider(msg) {
+  S.rider.rideId = null; S.rider.fare = null;
+  $("riderRide").textContent = "-"; $("riderFare").textContent = "-"; $("riderEta").textContent = "-";
+  ["btnConfirm", "btnCancel", "btnPay", "btnPayFail"].forEach((b) => ($(b).disabled = true));
+  $("btnRequest").disabled = false;
+  setRider(msg);
+}
+function onRiderEvent(d) {
+  switch (d.event) {
+    case "ride-fare":
+      S.rider.rideId = d.ride_id; S.rider.fare = d.fare;
+      $("riderRide").textContent = d.ride_id; $("riderFare").textContent = d.fare;
+      setRider("Price received. Confirm the fare to find a driver.");
+      $("btnConfirm").disabled = false; $("btnCancel").disabled = false; break;
+    case "no driver available around you":
+      resetRider("No available driver within 10 km. Move the pickup closer to the driver and try again."); break;
+    case "comfirmed-ride-request":
+      S.rider.rideId = d.ride_id || S.rider.rideId;
+      setRider("A driver accepted. They're on their way."); break;
+    case "ride-eta":
+      $("riderEta").textContent = Math.round(d.eta) + " s"; break;
+    case "ride-arrived":
+      setRider("Your driver has arrived at the pickup."); break;
+    case "ride-in_transit":
+      setRider("On the way to your destination."); $("btnCancel").disabled = true; break;
+    case "ride-completed":
+      setRider("Trip completed. Please pay."); $("btnPay").disabled = false; $("btnPayFail").disabled = false; break;
+    case "payment-succesful":
+      resetRider("Paid " + d.amount + ". Thanks for riding! You can request another ride."); break;
+    case "payment-failed":
+      setRider("Payment failed. Try again."); $("btnPay").disabled = false; $("btnPayFail").disabled = false; break;
+    case "ride-canceled":
+      resetRider("Ride canceled."); break;
+  }
+}
+
+// ------------------------------------------------------------------ driver
+function setDriver(t) { $("driverStatus").textContent = t; }
+function onDriverEvent(d) {
+  switch (d.event) {
+    case "new-ride-request":
+      if (S.driver.ride && S.driver.ride.ride_id === d.ride_id && S.driver.phase !== "available") break; // cached replay
+      S.driver.ride = d;
+      $("reqRide").textContent = d.ride_id; $("reqFare").textContent = d.fare;
+      $("requestCard").hidden = false;
+      setDriver("New ride request!"); break;
+    case "ride-canceled":
+      driverIdle("The rider canceled. Available again."); break;
+    case "payment-succesful":
+      setDriver("Payment received: " + d.amount + ". Available for the next ride."); break;
+  }
+}
+async function acceptRide() {
+  $("requestCard").hidden = true;
+  const r = await api("driver", "POST", "/driver-service/api/v1/rides/" + S.driver.ride.ride_id + "/accept");
+  if (r.status !== 200) { driverIdle("Could not accept the ride."); return; }
+  S.driver.phase = "on_pickup";
+  setDriver("Driving to the pickup...");
+  $("btnArrived").disabled = false;
+}
+async function rejectRide() {
+  $("requestCard").hidden = true;
+  await api("driver", "POST", "/driver-service/api/v1/rides/" + S.driver.ride.ride_id + "/reject");
+  driverIdle("Rejected. Available again.");
+}
+async function driverStep(step) {
+  const id = S.driver.ride.ride_id;
+  const path = { arrived: "/driver-arrived", transit: "/in-transit/", complete: "/completed/" }[step];
+  const r = await api("driver", "POST", "/tracking-service/api/v1/rides/" + id + path);
+  if (r.status !== 200) return;
+  if (step === "arrived") {
+    S.driver.phase = "arrived"; setDriver("Waiting for the rider at the pickup.");
+    $("btnArrived").disabled = true; $("btnTransit").disabled = false;
+  } else if (step === "transit") {
+    S.driver.phase = "in_transit"; setDriver("Driving to the destination...");
+    $("btnTransit").disabled = true; $("btnComplete").disabled = false;
+  } else {
+    driverIdle("Trip completed. Waiting for the payment.");
+  }
+}
+function driverIdle(msg) {
+  S.driver.phase = "available"; S.driver.ride = null;
+  $("requestCard").hidden = true;
+  ["btnArrived", "btnTransit", "btnComplete"].forEach((b) => ($(b).disabled = true));
+  setDriver(msg);
+}
+
+// GPS: move ~120 m toward the current target every 3 s and report the position.
+function startGps() {
+  setInterval(async () => {
+    const target = S.driver.phase === "on_pickup" ? S.pickup : S.driver.phase === "in_transit" ? S.dest : null;
+    if (target) S.driver.pos = stepToward(S.driver.pos, target, 120);
+    $("driverPos").textContent = S.driver.pos[1].toFixed(5) + ", " + S.driver.pos[0].toFixed(5);
+    drawDriver();
+    const r = await api(null, "PUT", "/tracking-service/api/v1/driver/location?driver_id=" + S.driver.id,
+      { lon: S.driver.pos[0], lat: S.driver.pos[1] }, !$("showPings").checked);
+    if (r.status === 200) $("driverPings").textContent = ++S.driver.pings;
+  }, 3000);
+}
+function stepToward(from, to, metres) {
+  const mPerDegLat = 111320, mPerDegLon = 111320 * Math.cos(from[1] * Math.PI / 180);
+  const dx = (to[0] - from[0]) * mPerDegLon, dy = (to[1] - from[1]) * mPerDegLat;
+  const dist = Math.hypot(dx, dy);
+  if (dist <= metres) return to.slice();
+  return [from[0] + (dx / dist) * metres / mPerDegLon, from[1] + (dy / dist) * metres / mPerDegLat];
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ------------------------------------------------------------------ map
+let map = null, mk = {};
+function initMap() {
+  if (typeof L === "undefined") { $("map").style.display = "none"; $("mapnote").style.display = "block"; return; }
+  map = L.map("map").setView([48.8640, 2.3200], 14);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(map);
+  const pin = (color, label) => L.divIcon({ className: "", iconSize: [26, 26], iconAnchor: [13, 13],
+    html: '<div style="width:26px;height:26px;border-radius:50%;background:' + color + ';color:#fff;font:700 12px system-ui;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)">' + label + "</div>" });
+  mk.pickup = L.marker(ll(S.pickup), { icon: pin("#2357c6", "P") }).addTo(map).bindTooltip("Pickup");
+  mk.dest = L.marker(ll(S.dest), { icon: pin("#14171c", "D") }).addTo(map).bindTooltip("Destination");
+  mk.driver = L.marker(ll(S.driver.pos), { icon: pin("#0f7b5f", "C") }).addTo(map).bindTooltip("Driver");
+  map.on("click", (e) => {
+    if (S.rider.rideId) return;                     // don't move points during a ride
+    const which = document.querySelector('input[name="pick"]:checked').value;
+    S[which] = [e.latlng.lng, e.latlng.lat];
+    mk[which].setLatLng(e.latlng);
+  });
+}
+function ll(p) { return [p[1], p[0]]; }
+function drawDriver() { if (map) mk.driver.setLatLng(ll(S.driver.pos)); }
+
+// ------------------------------------------------------------------ wire up
+$("btnSetup").onclick = setup;
+$("btnRequest").onclick = requestRide;
+$("btnConfirm").onclick = confirmRide;
+$("btnCancel").onclick = cancelRide;
+$("btnPay").onclick = () => pay(true);
+$("btnPayFail").onclick = () => pay(false);
+$("btnAccept").onclick = acceptRide;
+$("btnReject").onclick = rejectRide;
+$("btnArrived").onclick = () => driverStep("arrived");
+$("btnTransit").onclick = () => driverStep("transit");
+$("btnComplete").onclick = () => driverStep("complete");
+$("btnClear").onclick = () => ($("log").textContent = "");
+initMap();
+log("info", "Page served by the nginx gateway at " + location.host + ". Click \"1. Create demo rider + driver\" to begin.");
+</script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+---
+- name: Render billing compose file
+  ansible.builtin.template:
+    src: billing/docker-compose.yml.j2
+    dest: "{{ microride_dir }}/docker-compose.yml"
+    mode: "0600"
+
+- name: Wait for PostgreSQL and RabbitMQ
+  ansible.builtin.wait_for:
+    host: "{{ item.host }}"
+    port: "{{ item.port }}"
+    timeout: 300
+  loop:
+    - { host: "{{ microride_db_ip }}", port: 5432 }
+    - { host: "{{ microride_backend_ip }}", port: 5672 }
+
+- name: Build and start billing services
+  ansible.builtin.command: docker compose up -d --build
+  args:
+    chdir: "{{ microride_dir }}"
+  register: microride_up
+  changed_when: "'Started' in microride_up.stderr or 'Created' in microride_up.stderr or 'Built' in microride_up.stderr"
+
+- name: Wait for the payment API
+  ansible.builtin.uri:
+    url: http://127.0.0.1:8000/
+    status_code: 200
+  register: microride_pay
+  until: microride_pay.status == 200
+  retries: 30
+  delay: 10

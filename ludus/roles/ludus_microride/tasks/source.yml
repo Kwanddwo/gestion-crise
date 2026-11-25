@@ -1,0 +1,45 @@
+---
+# force: true resets local edits on re-runs; the patches below are then re-applied.
+- name: Clone MicroRide at the pinned commit
+  ansible.builtin.git:
+    repo: "{{ microride_repo }}"
+    dest: "{{ microride_dir }}/src"
+    version: "{{ microride_version }}"
+    force: true
+  when: not microride_use_prebuilt_images
+
+# Upstream images use python:3.9-alpine. Several pinned deps (psycopg2-binary 2.9.3,
+# aiohttp 3.8.4...) have no musl wheels and fail to compile there; Debian slim has wheels.
+- name: Switch service images to python:3.9-slim
+  ansible.builtin.replace:
+    path: "{{ item }}"
+    regexp: '^FROM python:3\.9-alpine'
+    replace: 'FROM python:3.9-slim'
+  loop:
+    - "{{ microride_dir }}/src/user-account-service/Dockerfile"
+    - "{{ microride_dir }}/src/ride-service/Dockerfile"
+    - "{{ microride_dir }}/src/driver-service/Dockerfile"
+    - "{{ microride_dir }}/src/tracking-service/Dockerfile"
+    - "{{ microride_dir }}/src/notification-service/Dockerfile"
+    - "{{ microride_dir }}/src/analysis-service/Dockerfile"
+    - "{{ microride_dir }}/src/payment-service/Dockerfile"
+  when: not microride_use_prebuilt_images
+
+# Upstream bug: /payment/success reads ride.driver_id without selecting it, so the
+# payment row is written and then the request fails with a 500 and no event is published.
+- name: Fix payment-service driver_id lookup
+  ansible.builtin.replace:
+    path: "{{ microride_dir }}/src/payment-service/core/main.py"
+    regexp: 'select\(Ride\.c\.id, Ride\.c\.fare, Ride\.c\.user_id\)'
+    replace: 'select(Ride.c.id, Ride.c.fare, Ride.c.user_id, Ride.c.driver_id)'
+  when: not microride_use_prebuilt_images
+
+# Upstream bug: payment-service publishes payment.ride.success / payment.ride.failed, but
+# notification-service compares against payment.success / payment.failed, so riders and
+# drivers are never told about payments.
+- name: Fix notification-service payment routing keys
+  ansible.builtin.replace:
+    path: "{{ microride_dir }}/src/notification-service/core/consumers.py"
+    regexp: "routing_key == 'payment\\.(success|failed)'"
+    replace: "routing_key == 'payment.ride.\\1'"
+  when: not microride_use_prebuilt_images

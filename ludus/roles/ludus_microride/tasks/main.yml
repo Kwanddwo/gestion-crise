@@ -1,0 +1,16 @@
+---
+- name: Check microride_component
+  ansible.builtin.assert:
+    that:
+      - microride_component in ['database', 'backend', 'billing']
+    fail_msg: "Set role_vars.microride_component to database, backend or billing (got '{{ microride_component }}')"
+
+- name: Install Docker
+  ansible.builtin.include_tasks: docker.yml
+
+- name: Fetch and prepare the MicroRide source
+  ansible.builtin.include_tasks: source.yml
+  when: microride_component in ['backend', 'billing']
+
+- name: Deploy component
+  ansible.builtin.include_tasks: "{{ microride_component }}.yml"
