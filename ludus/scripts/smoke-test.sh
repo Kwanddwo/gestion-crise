@@ -36,7 +36,7 @@ for s in user-account-service ride-service driver-service tracking-service notif
 done
 
 step "2. Accounts (user-account-service -> PostgreSQL users_db)"
-RIDER="rider$TS@lab.local"; DRIVER="driver$TS@lab.local"; PW='Passw0rd!'
+RIDER="rider$TS@demo.lab"; DRIVER="driver$TS@demo.lab"; PW='Passw0rd!'
 for who in "$RIDER:Rider Test" "$DRIVER:Driver Test"; do
   req POST /user-account-service/api/v1/signup "{\"email\":\"${who%%:*}\",\"password\":\"$PW\",\"fullname\":\"${who#*:}\"}"
   [[ "$CODE" == 201 ]] && ok "signup ${who%%:*}" || ko "signup ${who%%:*} -> HTTP $CODE ${BODY:0:150}"

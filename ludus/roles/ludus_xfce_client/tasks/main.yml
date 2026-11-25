@@ -19,9 +19,16 @@
 - name: Create the desktop user
   ansible.builtin.user:
     name: "{{ client_user }}"
-    password: "{{ client_password | password_hash('sha512', 'microridelab') }}"
     shell: /bin/bash
     create_home: true
+
+# Hashed on the VM: the Ludus server's Python has neither crypt nor passlib.
+- name: Set the desktop user's password
+  ansible.builtin.command:
+    cmd: chpasswd
+    stdin: "{{ client_user }}:{{ client_password }}"
+  no_log: true
+  changed_when: false
 
 - name: Create config directories
   ansible.builtin.file:

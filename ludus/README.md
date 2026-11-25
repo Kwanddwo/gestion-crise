@@ -94,12 +94,16 @@ Everything is in `roles/ludus_microride/defaults/main.yml`. Override per VM with
 
 ### Changes to upstream
 
-The source is pinned to commit `3f32f57`. The role then applies two changes:
+The source is pinned to commit `3f32f57`. The role then applies these changes:
 
 1. The base image changes from `python:3.9-alpine` to `python:3.9-slim`. The pinned dependencies have no musl
    wheels, and they fail to compile on Alpine.
 2. A bug fix in `payment-service/core/main.py`. `/payment/success` used `ride.driver_id` without selecting it.
    That returned a 500 after writing the payment row, and the `payment.success` event was never published.
+
+3. `notification-service` listens for the routing keys the payment service really publishes.
+4. `pymongo` is pinned to 4.3.3: newer releases break the app's `motor` 3.1.2, so tracking and
+   notification crash on start.
 
 The upstream deploys with Kubernetes and Helm. The role replaces that with Docker Compose on each VM.
 Service names, env vars and URL prefixes match the upstream Helm values.

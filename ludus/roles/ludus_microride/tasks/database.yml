@@ -1,16 +1,4 @@
 ---
-# The containers publish 5432/27017 on the host. Free them from any native install.
-- name: Gather service facts
-  ansible.builtin.service_facts:
-
-- name: Stop and disable native PostgreSQL / MongoDB services
-  ansible.builtin.systemd:
-    name: "{{ item }}"
-    state: stopped
-    enabled: false
-  loop: [postgresql.service, mongod.service, mongodb.service]
-  when: item in ansible_facts.services
-
 - name: Check that ports 5432 and 27017 are free (ignoring our own containers)
   ansible.builtin.shell: |
     set -o pipefail
@@ -23,7 +11,8 @@
 - name: Fail if another program still holds a database port
   ansible.builtin.fail:
     msg: |
-      Something else is listening on 5432/27017 on this VM, so the database containers can't bind:
+      Something else is listening on 5432/27017 at this address ({{ ansible_default_ipv4.address }}, host {{ ansible_hostname }}).
+      If that isn't the MicroRide database VM, another VM is using the same IP: remove it or change the IP.
       {{ microride_port_users.stdout }}
   when: microride_port_users.stdout | trim | length > 0
 

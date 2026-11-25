@@ -43,3 +43,13 @@
     regexp: "routing_key == 'payment\\.(success|failed)'"
     replace: "routing_key == 'payment.ride.\\1'"
   when: not microride_use_prebuilt_images
+
+# motor 3.1.2 imports a private pymongo name removed in newer 4.x releases, and upstream
+# doesn't pin pymongo, so the Mongo-backed services crash on start without this.
+- name: Pin pymongo for motor 3.1.2
+  ansible.builtin.replace:
+    path: "{{ microride_dir }}/src/{{ item }}/requirements.txt"
+    regexp: '^motor==3\.1\.2$'
+    replace: "motor==3.1.2\npymongo==4.3.3"
+  loop: [tracking-service, notification-service, analysis-service]
+  when: not microride_use_prebuilt_images
