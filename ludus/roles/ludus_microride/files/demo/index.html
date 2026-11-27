@@ -280,10 +280,20 @@ async function requestRide() {
   if (r.status === 200) setRider("Asking the analysis service for a price...");
   else { setRider("Request refused: " + JSON.stringify(r.data)); $("btnRequest").disabled = false; }
 }
+const SEARCH_TIMEOUT_MS = 20000;
 async function confirmRide() {
   $("btnConfirm").disabled = true;
   const r = await api("rider", "POST", "/ride-service/api/v1/rides/" + S.rider.rideId + "/confirm");
-  if (r.status === 200) setRider("Fare accepted. Looking for the nearest available driver...");
+  if (r.status !== 200) return;
+  setRider("Fare accepted. Looking for the nearest available driver...");
+  // Safety net: if no driver accepts in time, cancel instead of waiting forever.
+  clearTimeout(S.rider.searchTimer);
+  S.rider.searchTimer = setTimeout(async () => {
+    log("info", "No driver accepted within " + SEARCH_TIMEOUT_MS / 1000 + " s: canceling the ride");
+    S.rider.timedOut = true;
+    const c = await api("rider", "POST", "/ride-service/api/v1/rides/" + S.rider.rideId + "/cancel");
+    if (c.status !== 200) resetRider("No driver answered. Request a new ride.");
+  }, SEARCH_TIMEOUT_MS);
 }
 async function cancelRide() {
   if (!S.rider.rideId) return;
@@ -296,6 +306,8 @@ async function pay(ok) {
   else { setRider("Payment error: " + JSON.stringify(r.data)); $("btnPay").disabled = false; $("btnPayFail").disabled = false; }
 }
 function resetRider(msg) {
+  clearTimeout(S.rider.searchTimer);
+  if (S.rider.timedOut) { S.rider.timedOut = false; msg = "No driver answered in time, so the ride was canceled. Request a new ride."; }
   S.rider.rideId = null; S.rider.fare = null;
   $("riderRide").textContent = "-"; $("riderFare").textContent = "-"; $("riderEta").textContent = "-";
   ["btnConfirm", "btnCancel", "btnPay", "btnPayFail"].forEach((b) => ($(b).disabled = true));
@@ -312,6 +324,7 @@ function onRiderEvent(d) {
     case "no driver available around you":
       resetRider("No available driver within 10 km. Move the pickup closer to the driver and try again."); break;
     case "comfirmed-ride-request":
+      clearTimeout(S.rider.searchTimer);
       S.rider.rideId = d.ride_id || S.rider.rideId;
       setRider("A driver accepted. They're on their way."); break;
     case "ride-eta":
@@ -437,6 +450,13 @@ $("btnArrived").onclick = () => driverStep("arrived");
 $("btnTransit").onclick = () => driverStep("transit");
 $("btnComplete").onclick = () => driverStep("complete");
 $("btnClear").onclick = () => ($("log").textContent = "");
+// Take the demo driver offline when the page is closed or reloaded, so the next
+// demo's rides are not sent to a driver nobody is watching.
+window.addEventListener("pagehide", () => {
+  if (!S.driver.token || S.driver.phase !== "available") return;
+  fetch("/driver-service/api/v1/status?driver_status=unavailable",
+    { method: "PUT", keepalive: true, headers: { Authorization: "Bearer " + S.driver.token } });
+});
 initMap();
 log("info", "Page served by the nginx gateway at " + location.host + ". Click \"1. Create demo rider + driver\" to begin.");
 </script>

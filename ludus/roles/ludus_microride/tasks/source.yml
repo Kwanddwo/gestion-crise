@@ -8,6 +8,27 @@
     force: true
   when: not microride_use_prebuilt_images
 
+# Upstream bug: a driver could be matched from an old GPS ping after going offline or being
+# matched, so the ride went to nobody. Also makes the tracking settings readable from env vars.
+- name: Copy MicroRide patches
+  ansible.builtin.copy:
+    src: patches/
+    dest: "{{ microride_dir }}/patches/"
+    mode: "0644"
+  when: not microride_use_prebuilt_images
+
+- name: Apply tracking-service matching patch
+  ansible.builtin.shell: |
+    set -e
+    p="{{ microride_dir }}/patches/tracking-nearest-driver.patch"
+    if git apply --reverse --check "$p" 2>/dev/null; then echo already; else git apply "$p"; fi
+  args:
+    chdir: "{{ microride_dir }}/src"
+    executable: /bin/bash
+  register: microride_patch
+  changed_when: "'already' not in microride_patch.stdout"
+  when: not microride_use_prebuilt_images
+
 # Upstream images use python:3.9-alpine. Several pinned deps (psycopg2-binary 2.9.3,
 # aiohttp 3.8.4...) have no musl wheels and fail to compile there; Debian slim has wheels.
 - name: Switch service images to python:3.9-slim

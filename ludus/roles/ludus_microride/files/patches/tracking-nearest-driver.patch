@@ -1,0 +1,46 @@
+--- a/tracking-service/core/utils.py
++++ b/tracking-service/core/utils.py
+@@ -5,11 +5,11 @@
+ from haversine import haversine
+ 
+ # Constants (configurable)
+-MAX_DRIVER_DISTANCE=os.getenv('MAX_DRIVER_DISTANCE',10000 ) # Maximum distance for driver search (in metres)
++MAX_DRIVER_DISTANCE=int(os.getenv('MAX_DRIVER_DISTANCE',10000 )) # Maximum distance for driver search (in metres)
+ 
+-MAX_METRES_FOR_ARRIVAL=os.getenv('MAX_METRES_FOR_ARRIVAL',20) # Maximum distance to consider driver arrived (in metres)
++MAX_METRES_FOR_ARRIVAL=int(os.getenv('MAX_METRES_FOR_ARRIVAL',20)) # Maximum distance to consider driver arrived (in metres)
+ 
+-DRIVER_LOCATION_UPDATE_INTERVAL=os.getenv('DRIVER_LOCATION_UPDATE_INTERVAL',30) # Interval for driver location updates (in seconds)
++DRIVER_LOCATION_UPDATE_INTERVAL=int(os.getenv('DRIVER_LOCATION_UPDATE_INTERVAL',30)) # Interval for driver location updates (in seconds)
+ 
+ 
+ # Function to find nearest available driver
+@@ -44,15 +44,22 @@
+             'query':query
+          } 
+       }, 
+-      {'$limit':1},
+-      {'$sort':{'timestamp':-1}},
++      {'$limit':50},
+       {'$project':{ '_id':0, 'timestamp':0,'distance':0}}
+       ]
+    
+-   # Execute the aggregation pipeline and return the nearest driver
+-   driver=await driver_tracking_collection.aggregate(pipeline).to_list(1)
+-   if driver:
+-      return driver[0]
++   # Execute the aggregation pipeline and return the nearest driver.
++   # Each ping stores the driver's status at the time it was sent, so a driver who has
++   # since been matched or gone offline can still look available for a while. Only keep
++   # candidates whose current status in the drivers collection is 'available'.
++   candidates=await driver_tracking_collection.aggregate(pipeline).to_list(50)
++   checked=set()
++   for driver in candidates:
++      if driver['driver_id'] in checked:
++         continue
++      checked.add(driver['driver_id'])
++      if await driver_collection.find_one({'id':driver['driver_id'], 'status':'available'}, projection={'_id':1}):
++         return driver
+    return None
+ 
+ # Function to calculate the estimated time of arrival (ETA) for a driver

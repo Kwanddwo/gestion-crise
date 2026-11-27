@@ -131,6 +131,7 @@ services:
     environment:
       <<: [*common-env, *mongo-env]
       ROOT_PATH: /tracking-service
+      DRIVER_LOCATION_UPDATE_INTERVAL: "15"   # seconds a GPS ping stays valid for matching
 
   tracking-consumer:
     <<: *svc
@@ -139,6 +140,7 @@ services:
     depends_on: [tracking-service]
     environment:
       <<: [*common-env, *mongo-env]
+      DRIVER_LOCATION_UPDATE_INTERVAL: "15"
 
   notification-service:
     <<: *svc
